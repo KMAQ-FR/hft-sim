@@ -5,7 +5,7 @@ matching engine to the order hitting the wire. It is written in C++20, plus a Ve
 
 **Try it in your browser: https://kmaq-fr.github.io/hft-sim/** — the same market, signals, strategy and risk checks ported to JavaScript, with live order books, latency and tech-stack controls, a kill switch and one-click experiments. No install needed.
 
-Built by Kabeer Danish with substantial help from AI (Claude), as a learning project in market microstructure and low-latency systems.
+Built by Kabeer Danish with some help from Claude, as a learning project in market microstructure and low-latency systems.
 
 ```
                     ┌─────────────── simulated exchange (exchange) ───────────────┐
