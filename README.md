@@ -3,6 +3,8 @@
 A complete, working model of how a high-frequency trading system is built, from the exchange's
 matching engine to the order hitting the wire. It is written in C++20, plus a Verilog FPGA trigger and a Python research report.
 
+**Try it in your browser: https://kmaq-fr.github.io/hft-sim/** — the same market, signals, strategy and risk checks ported to JavaScript, with live order books, latency and tech-stack controls, a kill switch and one-click experiments. No install needed.
+
 Built by Kabeer Danish with substantial help from AI (Claude), as a learning project in market microstructure and low-latency systems.
 
 ```
@@ -110,7 +112,7 @@ fpga/               tick_to_trade.v + self-checking testbench, Makefile
 research/           analyze.py → report.png (IC, deciles, P&L)
 tests/              unit_tests.cpp, bench_ring.cpp
 scripts/            run_local.sh
-docs/               ARCHITECTURE.md (design notes, going to real hardware, next steps)
+docs/               ARCHITECTURE.md (design notes, going to real hardware, next steps), index.html (browser app)
 ```
 
 ## The science behind the signals
