@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HFT Sim</title>
+<meta name="claude:search" content="An interactive high-frequency trading simulator that runs in the browser. You watch a live market on two exchange venues, set your distance to each venue, your tech stack and your strategy, and see the order books, your fills, profit and loss and forecast quality update in real time. It looks like a black-and-white trading terminal with a mint accent, with a kill switch and a one-click co-location experiment.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#000);--ink:light-dark(#000,#fff);--mut:light-dark(#5a5a5a,#a8a8a8);--line:light-dark(#0000001f,#ffffff26);--soft:light-dark(#f3f3f3,#111);--mint:#b8f5d0;--field:light-dark(#b8f5d0,#000);--fink:light-dark(#000,#b8f5d0);--buy:light-dark(#0f7a45,#b8f5d0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Space Grotesk",Inter,sans-serif;font-weight:700;line-height:1.05;margin:0}
+h2{font-size:22px;margin-bottom:12px}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.mut{color:var(--mut);font-size:14px}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);border-radius:8px;cursor:pointer;font-weight:600}
+button.on,button.primary{background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--buy);outline-offset:2px}
+select{min-height:44px;padding:0 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-size:16px;width:100%}
+input[type=range]{width:100%;accent-color:var(--buy);min-height:32px}
+.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:14px max(4vw,16px);border-bottom:1.5px solid var(--ink)}
+header h1{font-size:28px}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.seg{display:flex;border:1.5px solid var(--ink);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-width:48px;padding:0 10px}
+#clock{font-variant-numeric:tabular-nums;font-size:14px;color:var(--mut);min-width:84px}
+</style>
+<header>
+  <div><h1>HFT Sim</h1><div class="mut">A co-located trading system, running live in your browser</div></div>
+  <div class="ctl">
+    <button id="run" class="primary">Pause</button>
+    <button id="reset">Reset</button>
+    <div class="seg" id="speed" role="group" aria-label="Simulation speed">
+      <button data-s="0.1">0.1×</button><button data-s="1" class="on">1×</button><button data-s="5">5×</button><button data-s="20">20×</button>
+    </div>
+    <span id="clock">t = 0.0 s</span>
+  </div>
+</header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
+.field{background:var(--field);color:var(--fink);padding:clamp(20px,3vw,36px) max(4vw,16px);display:flex;flex-direction:column;gap:18px;border-right:1.5px solid var(--ink)}
+.field .num{font-size:clamp(44px,6vw,72px)}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:14px 18px}
+.kv b{display:block;font:700 26px/1.1 "Space Grotesk",sans-serif;font-variant-numeric:tabular-nums}
+.kv span{font-size:14px}
+.chartbox{position:relative;padding:16px max(2vw,12px) 8px}
+.chartbox canvas{width:100%;height:100%;display:block}
+#price{height:clamp(300px,52vh,500px)}
+.legend{display:flex;flex-wrap:wrap;gap:16px;font-size:13px;color:var(--mut);padding:0 4px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:6px;background:var(--ink)}
+@media(max-width:760px){.hero{grid-template-columns:1fr}.field{border-right:0;border-bottom:1.5px solid var(--ink)}}
+</style>
+<section class="hero">
+  <div class="field">
+    <div>
+      <div style="font-size:14px">Profit and loss, after fees</div>
+      <div class="num" id="pnl">0.00</div>
+    </div>
+    <div class="kv">
+      <div><b id="pos">0</b><span>position (shares)</span></div>
+      <div><b id="fills">0</b><span>fills</span></div>
+      <div><b id="ic">0.00</b><span>forecast accuracy (IC)</span></div>
+      <div><b id="hit">0%</b><span>direction hit rate</span></div>
+      <div><b id="t2t">0 µs</b><span>tick-to-trade</span></div>
+      <div><b id="killst">Armed</b><span>kill switch</span></div>
+    </div>
+    <div style="font-size:14px" id="modeline"></div>
+  </div>
+  <div class="chartbox">
+    <canvas id="price" aria-label="Live price chart with your fills"></canvas>
+    <div class="legend"><span><i></i>best mid price</span><span><i style="background:var(--mut);height:2px"></i>hidden fair value</span><span><i style="background:var(--buy);height:8px;width:8px;border-radius:50%"></i>your buys</span><span><i style="height:8px;width:8px;border-radius:50%;background:none;border:2px solid var(--ink)"></i>your sells</span><label style="margin-left:auto"><input type="checkbox" id="showv" checked> show fair value</label></div>
+  </div>
+</section>
+
+<style>
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px 28px;background:var(--soft);border-bottom:1.5px solid var(--ink)}
+.controls fieldset{border:0;padding:0;margin:0;display:grid;gap:10px}
+.controls legend{font:700 18px "Space Grotesk",sans-serif;margin-bottom:6px}
+.controls label{display:grid;gap:2px;font-size:14px}
+.controls label output{font-weight:600;font-variant-numeric:tabular-nums}
+.row2{display:flex;justify-content:space-between;gap:8px}
+#kill{width:100%}
+#kill.on{background:var(--ink);color:var(--bg)}
+</style>
+<section class="band controls">
+  <fieldset>
+    <legend>Strategy</legend>
+    <label>Mode<select id="mode"><option value="maker">Maker: quote and pull</option><option value="taker">Taker: cross the spread</option></select></label>
+    <label>Quote on<select id="qv"><option value="-1">Best venue (router decides)</option><option value="0">Venue A only (co-located)</option><option value="1">Venue B only (remote)</option></select></label>
+    <label><span class="row2">Order size <output id="clipo"></output></span><input type="range" id="clip" min="50" max="500" step="50"></label>
+    <label><span class="row2">Pull threshold <output id="pullo"></output></span><input type="range" id="pull" min="0" max="1.5" step="0.05"></label>
+    <label><span class="row2">Taker entry edge <output id="entryo"></output></span><input type="range" id="entry" min="0" max="2" step="0.1"></label>
+  </fieldset>
+  <fieldset>
+    <legend>Speed and distance</legend>
+    <label>Your tech stack<select id="stack"><option value="15">Kernel sockets (about 15 µs)</option><option value="2">Kernel bypass: OpenOnload / DPDK (about 2 µs)</option><option value="0.05">FPGA tick-to-trade (about 50 ns)</option></select></label>
+    <label><span class="row2">Wire to venue A <output id="latAo"></output></span><input type="range" id="latA" min="1" max="1000" step="1"></label>
+    <label><span class="row2">Wire to venue B <output id="latBo"></output></span><input type="range" id="latB" min="1" max="1000" step="1"></label>
+    <div class="mut">Co-location means a rack in the exchange's own building: a few microseconds of wire instead of hundreds.</div>
+  </fieldset>
+  <fieldset>
+    <legend>Market and risk</legend>
+    <label><span class="row2">Volatility <output id="sigmao"></output></span><input type="range" id="sigma" min="0.05" max="0.5" step="0.05"></label>
+    <label><span class="row2">Max position <output id="maxposo"></output></span><input type="range" id="maxpos" min="100" max="3000" step="100"></label>
+    <label><span class="row2">Loss limit <output id="maxlosso"></output></span><input type="range" id="maxloss" min="100" max="5000" step="100"></label>
+    <button id="kill">Engage kill switch</button>
+    <div class="mut" id="killnote">Blocks every new order except ones that shrink your position.</div>
+  </fieldset>
+</section>
+
+<style>
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:28px}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
+td,th{padding:3px 8px;text-align:right;white-space:nowrap}
+th{font-weight:500;color:var(--mut);font-size:13px;border-bottom:1px solid var(--line)}
+.lad td{position:relative}
+.lad .bar{position:absolute;top:2px;bottom:2px;right:0;background:var(--line)}
+.lad .ask .bar{background:light-dark(#00000014,#ffffff1f)}
+.lad .bid .bar{background:light-dark(#b8f5d0aa,#b8f5d040)}
+.lad .me{font-weight:700;color:var(--buy)}
+.lad .spr td{color:var(--mut);font-size:13px;text-align:center;border-block:1px solid var(--line)}
+.lad span.v{position:relative}
+.pipe{display:grid;gap:14px}
+.pipe .stack{display:flex;height:30px;border:1.5px solid var(--ink);border-radius:6px;overflow:hidden}
+.pipe .stack div{height:100%}
+.pipe .w{background:var(--ink)}.pipe .s{background:var(--mint)}
+.pipe .lab{display:flex;justify-content:space-between;font-size:14px;margin-bottom:4px}
+</style>
+<section class="band"><div class="wrap grid3">
+  <div><h2>Venue A order book</h2><div class="mut" id="ladAh"></div><div class="scroll"><table class="lad" id="ladA"></table></div></div>
+  <div><h2>Venue B order book</h2><div class="mut" id="ladBh"></div><div class="scroll"><table class="lad" id="ladB"></table></div></div>
+  <div><h2>Where the time goes</h2>
+    <div class="mut" style="margin-bottom:12px">Order round trip: wire in, your software, wire out. Black is distance, mint is your stack.</div>
+    <div class="pipe" id="pipe"></div>
+  </div>
+</div></section>
+
+<style>
+.dec{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;height:200px;align-items:stretch;border-bottom:1px solid var(--line)}
+.dec div{position:relative}
+.dec .b{position:absolute;left:0;right:0}
+.dec .f{position:absolute;left:30%;right:30%;height:3px;background:var(--ink)}
+.decx{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;font-size:12px;color:var(--mut);text-align:center;margin-top:4px}
+.feat{display:grid;gap:6px;margin-top:16px}
+.feat .r{display:grid;grid-template-columns:120px minmax(0,1fr) 52px;gap:8px;align-items:center;font-size:14px}
+.feat .t{height:12px;background:var(--line);border-radius:3px;position:relative}
+.feat .t i{position:absolute;top:0;bottom:0;left:0;background:var(--buy);border-radius:3px}
+#pnlc{width:100%;height:260px;display:block}
+</style>
+<section class="band" style="border-top:1.5px solid var(--ink)"><div class="wrap grid3">
+  <div style="grid-column:span 2;min-width:min(100%,560px)">
+    <h2>Does the forecast predict?</h2>
+    <div class="mut" style="margin-bottom:10px">Every forecast is scored against what the price actually did 50 ms later. Columns are forecast deciles, from most bearish to most bullish. The bar is the real move and the line is the predicted move, in ticks.</div>
+    <div class="dec" id="dec"></div>
+    <div class="decx"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span></div>
+    <div class="feat" id="feat"></div>
+  </div>
+  <div>
+    <h2>P&amp;L and position</h2>
+    <canvas id="pnlc" aria-label="Profit and loss over time"></canvas>
+    <div class="mut">Line: P&amp;L. Grey steps: position.</div>
+  </div>
+</div></section>
+
+<style>
+.exp{background:var(--ink);color:var(--bg)}
+.exp .mut{color:light-dark(#bdbdbd,#555)}
+.exp select,.exp button{border-color:var(--bg);background:var(--ink);color:var(--bg)}
+.exp button.primary{background:var(--mint);color:#000;border-color:var(--mint)}
+.exp .res{display:grid;gap:12px;margin-top:16px}
+.exp .res .r{display:grid;grid-template-columns:minmax(0,200px) minmax(0,1fr);gap:12px;align-items:center}
+.exp .res .t{height:34px;position:relative}
+.exp .res .t i{position:absolute;top:0;bottom:0;background:var(--mint)}
+.exp .res .t b{position:absolute;top:6px;font:700 17px "Space Grotesk",sans-serif;white-space:nowrap}
+.prog{height:6px;background:#ffffff33;border-radius:3px;margin-top:12px}
+.prog i{display:block;height:100%;width:0;background:var(--mint);border-radius:3px}
+</style>
+<section class="band exp"><div class="wrap">
+  <h2 style="font-size:30px">Run an experiment</h2>
+  <div class="mut" style="max-width:68ch">Runs 60 seconds of market twice in the background, on the same random market, with your current settings. Only the one thing you choose changes.</div>
+  <div class="ctl" style="margin-top:14px">
+    <select id="expk" style="max-width:420px"><option value="venue">Quote at co-located venue A vs remote venue B</option><option value="stack">Kernel sockets vs FPGA</option><option value="mode">Maker vs taker</option><option value="nopull">Forecast-protected quotes vs quoting blind</option></select>
+    <button id="expgo" class="primary">Run 60 s test</button>
+  </div>
+  <div class="prog"><i id="expbar"></i></div>
+  <div class="res" id="expres"></div>
+</div></section>
+
+<style>
+.ev-F{color:var(--buy);font-weight:600}
+.ev-K{font-weight:600}
+td.l,th.l{text-align:left}
+</style>
+<section class="band"><div class="wrap grid3">
+  <div style="grid-column:span 2;min-width:min(100%,560px)"><h2>Order log</h2><div class="mut" style="margin-bottom:8px">Most recent first. Every order passes the risk checks before it is sent.</div><div class="scroll"><table id="blot"></table></div></div>
+  <div><h2>Risk checks</h2><div class="scroll"><table id="risk"></table></div></div>
+</div></section>
+
+<style>
+footer{border-top:1.5px solid var(--ink)}
+footer p{max-width:75ch;margin:0 0 10px;font-size:15px}
+</style>
+<footer class="band"><div class="wrap">
+  <p><b>What this is.</b> A browser port of the hft-sim C++ project. It uses the same matching engine, background market (market makers who re-quote with a lag, informed and noise traders), the four order-book signals (micro-price, queue imbalance, order-flow imbalance, trade flow), the online forecaster, router, risk checks and order management. Network and hardware delays are modelled in microseconds; the real sockets, lock-free rings and FPGA logic live in the C++ project.</p>
+  <p class="mut">All prices, traders and profits here are simulated. The market was built with a learnable lag, so profit here shows the machinery working, not that the strategy would earn money in a real market. This isn't financial advice.</p>
+</div></footer>
+
+<script id="core">
+// ======================= SIMULATION CORE (no DOM) =======================
+const Core = (() => {
+const BUY = 0, SELL = 1;
+function mulberry(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+class Heap {
+  constructor() { this.a = []; }
+  static less(x, y) { return x.t < y.t || (x.t === y.t && x.s < y.s); }
+  push(e) { const a = this.a; a.push(e); let i = a.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (!Heap.less(e, a[p])) break; a[i] = a[p]; i = p; } a[i] = e; }
+  pop() { const a = this.a, top = a[0], last = a.pop(); if (!a.length) return top; let i = 0; const n = a.length;
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = -1, best = last;
+      if (l < n && Heap.less(a[l], best)) { m = l; best = a[l]; }
+      if (r < n && Heap.less(a[r], best)) { m = r; best = a[r]; }
+      if (m < 0) break; a[i] = a[m]; i = m; }
+    a[i] = last; return top; }
+  peek() { return this.a[0]; }
+}
+
+// Price-time priority limit order book (exchange side)
+class Book {
+  constructor() { this.b = new Map(); this.a = new Map(); this.idx = new Map(); this.nid = 1; this.bb = null; this.ba = null; }
+  side(s) { return s === BUY ? this.b : this.a; }
+  recalc() { let bb = null, ba = null; for (const p of this.b.keys()) if (bb === null || p > bb) bb = p; for (const p of this.a.keys()) if (ba === null || p < ba) ba = p; this.bb = bb; this.ba = ba; }
+  qty(s, p) { const l = this.side(s).get(p); return l ? l.tot : 0; }
+  submit(s, px, qty, own, cl, ioc, ev) {
+    let rem = qty; const opp = s === BUY ? this.a : this.b;
+    while (rem > 0) {
+      const best = s === BUY ? this.ba : this.bb;
+      if (best === null || (s === BUY ? best > px : best < px)) break;
+      const lvl = opp.get(best); let traded = 0;
+      while (rem > 0 && lvl.q.length) {
+        const r = lvl.q[0], take = Math.min(rem, r.qty);
+        r.qty -= take; rem -= take; lvl.tot -= take; traded += take;
+        if (r.own) ev.fills.push({ cl: r.cl, side: 1 - s, px: best, qty: take, leaves: r.qty });
+        if (own) ev.fills.push({ cl, side: s, px: best, qty: take, leaves: rem });
+        if (r.qty === 0) { this.idx.delete(r.id); lvl.q.shift(); }
+      }
+      ev.flow += (s === BUY ? 1 : -1) * traded;
+      if (!lvl.q.length) { opp.delete(best); this.recalc(); }
+    }
+    let id = 0;
+    if (rem > 0 && !ioc) {
+      id = this.nid++; const m = this.side(s); let l = m.get(px);
+      if (!l) { l = { q: [], tot: 0 }; m.set(px, l); }
+      l.q.push({ id, qty: rem, own, cl }); l.tot += rem; this.idx.set(id, { s, px });
+      if (s === BUY) { if (this.bb === null || px > this.bb) this.bb = px; } else if (this.ba === null || px < this.ba) this.ba = px;
+    }
+    return { id, filled: qty - rem, rested: rem > 0 && !ioc ? rem : 0 };
+  }
+  cancel(id) {
+    const x = this.idx.get(id); if (!x) return null; this.idx.delete(id);
+    const m = this.side(x.s), l = m.get(x.px), i = l.q.findIndex(o => o.id === id), o = l.q[i];
+    l.q.splice(i, 1); l.tot -= o.qty; if (!l.q.length) { m.delete(x.px); this.recalc(); }
+    return o;
+  }
+  levels(s, n) {
+    return [...this.side(s).entries()].sort((x, y) => s === BUY ? y[0] - x[0] : x[0] - y[0]).slice(0, n)
+      .map(([p, l]) => ({ p, q: l.tot, mine: l.q.reduce((a, o) => a + (o.own ? o.qty : 0), 0) }));
+  }
+}
+
+const DEFAULTS = { seed: 42, latA: 5, latB: 150, react: 15, mode: 'maker', qv: -1, clip: 100, maxPos: 1000, pull: 0.5, entry: 0.6,
+  sigma: 0.15, maxLoss: 5000, alpha: 0.25, skew: 0.1, stop: 0.6, maxHold: 300000, horizon: 50000, cooldown: 5000, requote: 2000,
+  maxOrderQty: 500, collar: 10, ratePerS: 200, burst: 20, maxOpen: 4, kill: false, noPull: false };
+const VEN = [ { name: 'A', rate: 3000, mm: 20000, taker: 0.10, maker: 0.02 }, { name: 'B', rate: 1500, mm: 60000, taker: 0.05, maker: 0.0 } ];
+const RISK = ['ok', 'max order size', 'max position', 'max notional', 'price collar', 'rate limit', 'max open orders', 'stale data', 'kill switch'];
+
+function create(params) {
+  const P = Object.assign({}, DEFAULTS, params);
+  const rnd = mulberry(P.seed);
+  const gauss = () => { let u = 0; while (!u) u = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * rnd()); };
+  const heap = new Heap(); let seq = 0;
+  const S = { P, t: 0, V: 10000, heap, series: [], fillsLog: [], blotter: [], events: 0 };
+  const at = (t, type, a, b) => heap.push({ t, s: ++seq, type, a, b });
+  const lat = v => v === 0 ? P.latA : P.latB;
+
+  // ---------------- exchange ----------------
+  const venues = VEN.map((cfg, i) => ({ i, cfg, book: new Book(), bg: [], mm: [], cl: new Map(), last: null, trades: 0, bgN: 0 }));
+  S.venues = venues;
+
+  function publish(v, ev, t) {
+    const b = v.book, top = { bid: b.bb, ask: b.ba, bq: b.bb === null ? 0 : b.qty(BUY, b.bb), aq: b.ba === null ? 0 : b.qty(SELL, b.ba), flow: ev.flow };
+    const L = v.last;
+    if (!L || L.bid !== top.bid || L.ask !== top.ask || L.bq !== top.bq || L.aq !== top.aq || ev.flow) { at(t + lat(v.i), 'MD', v.i, top); v.last = top; }
+    for (const f of ev.fills) { at(t + lat(v.i), 'EX', v.i, { type: 'F', cl: f.cl, px: f.px, qty: f.qty, leaves: f.leaves }); if (f.leaves === 0) v.cl.delete(f.cl); }
+  }
+  const newEv = () => ({ fills: [], flow: 0 });
+
+  function bgEvent(v, t) {
+    const b = v.book, ev = newEv(), u = rnd(); v.bgN++;
+    const bb = b.bb, ba = b.ba, mid = bb !== null && ba !== null ? (bb + ba) / 2 : S.V;
+    const lots = m => 100 * (1 + Math.floor(rnd() * m));
+    if (u < 0.45) {
+      const s = rnd() < 0.5 ? BUY : SELL; let k = 0; while (k < 8 && rnd() > 0.35) k++;
+      const ref = s === BUY ? (bb !== null ? bb : Math.round(mid) - 1) : (ba !== null ? ba : Math.round(mid) + 1);
+      let px = s === BUY ? ref - k : ref + k;
+      if (k === 0 && rnd() < 0.15 && bb !== null && ba !== null && ba - bb > 1) px = s === BUY ? bb + 1 : ba - 1;
+      const r = b.submit(s, px, lots(5), 0, 0, false, ev); if (r.rested) v.bg.push(r.id);
+    } else if (u < 0.75) {
+      for (let tries = 0; tries < 4 && v.bg.length; tries++) { const i = Math.floor(rnd() * v.bg.length), id = v.bg[i]; v.bg[i] = v.bg[v.bg.length - 1]; v.bg.pop(); if (b.cancel(id)) break; }
+    } else if (u < 0.90) {
+      const pb = Math.min(0.95, Math.max(0.05, 0.5 + P.alpha * (S.V - mid))); const s = rnd() < pb ? BUY : SELL;
+      b.submit(s, s === BUY ? 1e12 : 1, lots(4), 0, 0, true, ev);
+    } else { const s = rnd() < 0.5 ? BUY : SELL; b.submit(s, s === BUY ? 1e12 : 1, lots(3), 0, 0, true, ev); }
+    if (v.bg.length > 4000) v.bg.splice(0, 1000);
+    if (ev.flow) v.trades++;
+    publish(v, ev, t);
+  }
+  function mmRefresh(v, t) {
+    const b = v.book, ev = newEv();
+    for (const id of v.mm) b.cancel(id); v.mm = [];
+    const c = Math.round(S.V);
+    [500, 900].forEach((q, i) => { const rb = b.submit(BUY, c - 1 - i, q, 0, 0, false, ev), ra = b.submit(SELL, c + 1 + i, q, 0, 0, false, ev); if (rb.rested) v.mm.push(rb.id); if (ra.rested) v.mm.push(ra.id); });
+    publish(v, ev, t);
+  }
+  function onOrder(v, m, t) {
+    const b = v.book, ev = newEv(), back = t + lat(v.i);
+    if (m.type === 'N') {
+      at(back, 'EX', v.i, { type: 'A', cl: m.cl });
+      const r = b.submit(m.side, m.px, m.qty, 1, m.cl, m.ioc, ev);
+      if (r.rested) v.cl.set(m.cl, r.id);
+      publish(v, ev, t);
+      if (m.ioc && r.filled < m.qty) at(back, 'EX', v.i, { type: 'X', cl: m.cl });
+    } else {
+      const id = v.cl.get(m.cl), o = id ? b.cancel(id) : null;
+      if (o) { v.cl.delete(m.cl); at(back, 'EX', v.i, { type: 'X', cl: m.cl }); publish(v, ev, t); }
+      else at(back, 'EX', v.i, { type: 'R', cl: m.cl });
+    }
+  }
+
+  // ---------------- engine: signals + forecaster ----------------
+  const tops = [0, 1].map(() => ({ bid: null, ask: null, bq: 0, aq: 0, t: 0 }));
+  const sg = { last: 0, prev: null, ofi: 0, flow: 0, depth: 0, f: [0, 0, 0, 0] };
+  function signals(top, flow, t) {
+    const dt = sg.last ? t - sg.last : 0, decay = sg.last ? Math.exp(-dt / 20000) : 0; sg.last = t;
+    let e = 0; const p = sg.prev;
+    if (p) { if (top.bid >= p.bid) e += top.bq; if (top.bid <= p.bid) e -= p.bq; if (top.ask <= p.ask) e -= top.aq; if (top.ask >= p.ask) e += p.aq; }
+    sg.prev = top;
+    const depth = 0.5 * (top.bq + top.aq); sg.depth = sg.depth ? 0.99 * sg.depth + 0.01 * depth : depth;
+    sg.ofi = sg.ofi * decay + e; sg.flow = sg.flow * decay + flow;
+    const mid = (top.bid + top.ask) / 2, micro = (top.bid * top.aq + top.ask * top.bq) / (top.aq + top.bq);
+    sg.f = [micro - mid, (top.bq - top.aq) / (top.bq + top.aq), sg.ofi / (sg.depth + 1), sg.flow / (sg.depth + 1)];
+    return sg.f;
+  }
+  const D = 5;
+  const fc = { w: new Array(D).fill(0), Pm: [...Array(D)].map((_, i) => [...Array(D)].map((_, j) => i === j ? 100 : 0)), buf: [], lastS: -1e9, upd: 0,
+    n: 0, sp: 0, sy: 0, spy: 0, spp: 0, syy: 0, hits: 0, miss: 0, pairs: [], fic: [0, 0, 0, 0].map(() => ({ n: 0, sx: 0, sy: 0, sxy: 0, sxx: 0, syy: 0 })) };
+  S.fc = fc;
+  const vec = f => [1, f[0], f[1], f[2], f[3]];
+  const predict = f => { const x = vec(f); let y = 0; for (let i = 0; i < D; i++) y += fc.w[i] * x[i]; return y; };
+  function rls(x, y) {
+    const Pm = fc.Pm, Px = new Array(D).fill(0); for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) Px[i] += Pm[i][j] * x[j];
+    let den = 0.9995; for (let i = 0; i < D; i++) den += x[i] * Px[i];
+    let err = y; for (let i = 0; i < D; i++) err -= fc.w[i] * x[i];
+    for (let i = 0; i < D; i++) fc.w[i] += Px[i] / den * err;
+    let tr = 0;
+    for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) Pm[i][j] = (Pm[i][j] - Px[i] / den * Px[j]) / 0.9995;
+    for (let i = 0; i < D; i++) { for (let j = i + 1; j < D; j++) Pm[i][j] = Pm[j][i] = 0.5 * (Pm[i][j] + Pm[j][i]); tr += Pm[i][i]; }
+    if (!(tr < 1e4)) for (let i = 0; i < D; i++) for (let j = 0; j < D; j++) Pm[i][j] = i === j ? 1 : 0;
+    fc.upd++;
+  }
+  function observe(f, mid, t) {
+    while (fc.buf.length && t >= fc.buf[0].t + P.horizon) {
+      const s = fc.buf.shift(), y = mid - s.mid;
+      if (fc.upd >= 2000) {
+        const p = s.pred; fc.n++; fc.sp += p; fc.sy += y; fc.spy += p * y; fc.spp += p * p; fc.syy += y * y;
+        if (Math.abs(p) > 0.25 && y !== 0) (p > 0) === (y > 0) ? fc.hits++ : fc.miss++;
+        fc.pairs.push([p, y]); if (fc.pairs.length > 4000) fc.pairs.splice(0, 1000);
+        for (let k = 0; k < 4; k++) { const a = fc.fic[k], xv = s.x[k + 1]; a.n++; a.sx += xv; a.sy += y; a.sxy += xv * y; a.sxx += xv * xv; a.syy += y * y; }
+      }
+      rls(s.x, y);
+    }
+    if (t - fc.lastS >= 1000) { fc.buf.push({ t, mid, x: vec(f), pred: predict(f) }); fc.lastS = t; }
+  }
+  const corr = (n, sx, sy, sxy, sxx, syy) => { if (n < 20) return 0; const mx = sx / n, my = sy / n, c = sxy / n - mx * my, vx = sxx / n - mx * mx, vy = syy / n - my * my; return vx > 0 && vy > 0 ? c / Math.sqrt(vx * vy) : 0; };
+  S.ic = () => corr(fc.n, fc.sp, fc.sy, fc.spy, fc.spp, fc.syy);
+  S.featIc = () => fc.fic.map(a => corr(a.n, a.sx, a.sy, a.sxy, a.sxx, a.syy));
+  S.hit = () => fc.hits + fc.miss ? fc.hits / (fc.hits + fc.miss) : 0;
+  S.ready = () => fc.upd >= 2000;
+
+  // ---------------- engine: OMS + risk ----------------
+  const oms = { orders: new Map(), nid: 0, open: 0, pos: 0, wb: 0, ws: 0, cash: 0, fees: 0, fills: 0, makerQ: 0, takerQ: 0, sent: [0, 0], vf: [0, 0], latUs: [0, 0], rej: new Array(RISK.length).fill(0), cancels: 0 };
+  S.oms = oms;
+  let mid = 10000, tokens = P.burst, lastTok = 0, killed = false;
+  S.pnl = () => (oms.cash + oms.pos * mid - oms.fees) * 0.01;
+  S.mid = () => mid;
+  S.killed = () => killed || P.kill;
+  const log = (t, ev, v, side, px, qty, note) => { S.blotter.push({ t, ev, v, side, px, qty, note }); if (S.blotter.length > 60) S.blotter.shift(); };
+
+  function risk(side, qty, px, v, t) {
+    if (S.pnl() < -P.maxLoss) killed = true;
+    const pos = oms.pos, reduces = (side === SELL && pos > 0 && qty <= pos) || (side === BUY && pos < 0 && qty <= -pos);
+    if (S.killed() && !reduces) return 8;
+    if (qty <= 0 || qty > P.maxOrderQty) return 1;
+    const worst = side === BUY ? pos + oms.wb + qty : pos - oms.ws - qty;
+    if (Math.abs(worst) > P.maxPos && !reduces) return 2;
+    if (qty * px * 0.01 > 1e6) return 3;
+    if (Math.abs(px - mid) > P.collar) return 4;
+    if (oms.open >= P.maxOpen) return 6;
+    if (t - tops[v].t > 100000) return 7;
+    if (lastTok) tokens = Math.min(P.burst, tokens + (t - lastTok) * 1e-6 * P.ratePerS); lastTok = t;
+    if (tokens < 1) return 5;
+    tokens -= 1; return 0;
+  }
+  function send(v, side, px, qty, ioc, t) {
+    const r = risk(side, qty, px, v, t);
+    if (r) { oms.rej[r]++; log(t, 'K', v, side, px, qty, RISK[r]); return 0; }
+    const cl = ++oms.nid, ts = t + P.react;
+    oms.orders.set(cl, { cl, v, side, px, qty, filled: 0, st: 'S', passive: !ioc, sent: ts });
+    oms.open++; side === BUY ? oms.wb += qty : oms.ws += qty; oms.sent[v]++;
+    at(ts + lat(v), 'OR', v, { type: 'N', side, px, qty, cl, ioc });
+    log(ts, 'N', v, side, px, qty, ioc ? 'IOC' : 'rest');
+    return cl;
+  }
+  function cancel(cl, t) {
+    const o = oms.orders.get(cl); if (!o) return; oms.cancels++;
+    at(t + P.react + lat(o.v), 'OR', o.v, { type: 'C', cl });
+    log(t + P.react, 'C', o.v, o.side, o.px, o.qty - o.filled, 'cancel request');
+  }
+  function close(o) { const open = o.qty - o.filled; if (open > 0) o.side === BUY ? oms.wb -= open : oms.ws -= open; oms.open--; oms.orders.delete(o.cl); }
+  function onExec(v, r, t) {
+    const o = oms.orders.get(r.cl); if (!o) return;
+    if (r.type === 'A') { const rtt = t - o.sent; oms.latUs[v] = oms.latUs[v] ? 0.9 * oms.latUs[v] + 0.1 * rtt / 2 : rtt / 2; if (o.st === 'S') o.st = 'W'; }
+    else if (r.type === 'F') {
+      const before = oms.pos;
+      o.filled += r.qty; o.side === BUY ? oms.wb -= r.qty : oms.ws -= r.qty;
+      oms.pos += (o.side === BUY ? 1 : -1) * r.qty; oms.cash -= (o.side === BUY ? 1 : -1) * r.qty * r.px;
+      oms.fees += r.qty * (o.passive ? VEN[v].maker : VEN[v].taker); oms.fills++; oms.vf[v] += r.qty;
+      o.passive ? oms.makerQ += r.qty : oms.takerQ += r.qty;
+      if (before === 0 && oms.pos !== 0) entryT = t;
+      S.fillsLog.push({ t, px: r.px, side: o.side }); if (S.fillsLog.length > 400) S.fillsLog.shift();
+      log(t, 'F', v, o.side, r.px, r.qty, o.passive ? 'maker' : 'taker');
+      if (o.filled >= o.qty) close(o);
+    } else if (r.type === 'X') { log(t, 'X', v, o.side, o.px, o.qty - o.filled, 'cancelled'); close(o); }
+    else if (r.type === 'R') { log(t, 'R', v, o.side, o.px, o.qty - o.filled, 'cancel too late: already filled'); }
+  }
+
+  // ---------------- engine: strategy ----------------
+  let entryT = 0, lastOrder = -1e9; const quotes = [{ cl: 0, px: 0, v: 0, cx: false, posted: -1e9 }, { cl: 0, px: 0, v: 0, cx: false, posted: -1e9 }];
+  function consolidated() {
+    const T = { bid: null, ask: null, bq: 0, aq: 0 };
+    for (const v of tops) { if (v.bid === null || v.ask === null) continue;
+      if (T.bid === null || v.bid > T.bid) { T.bid = v.bid; T.bq = v.bq; } else if (v.bid === T.bid) T.bq += v.bq;
+      if (T.ask === null || v.ask < T.ask) { T.ask = v.ask; T.aq = v.aq; } else if (v.ask === T.ask) T.aq += v.aq; }
+    return T;
+  }
+  function parent(side, qty, limit, t) {   // smart order router: effective price = touch +/- fee +/- latency cost
+    const q = [0, 1].map(v => ({ v, ok: tops[v].bid !== null && tops[v].ask !== null, px: side === BUY ? tops[v].ask : tops[v].bid, qty: side === BUY ? tops[v].aq : tops[v].bq,
+      eff: (side === BUY ? 1 : -1) * ((side === BUY ? tops[v].ask : tops[v].bid) + (side === BUY ? 1 : -1) * (VEN[v].taker + oms.latUs[v] * 0.002)) }));
+    q.sort((a, b) => (b.ok - a.ok) || (a.eff - b.eff) || (b.qty - a.qty));
+    let rem = qty; const kids = [];
+    for (const x of q) { if (!x.ok || rem <= 0 || (side === BUY ? x.px > limit : x.px < limit)) continue; const take = Math.min(rem, x.qty); if (take > 0) { kids.push({ v: x.v, px: x.px, qty: take }); rem -= take; } }
+    if (rem > 0 && kids.length) kids[0].qty += rem;
+    for (const k of kids) send(k.v, side, k.px, k.qty, true, t);
+    lastOrder = t;
+  }
+  const flatQty = p => Math.min(Math.abs(p), P.maxOrderQty);
+  function manage(side, want, touch, t) {
+    const q = quotes[side];
+    if (q.cl && !oms.orders.has(q.cl)) q.cl = 0;
+    if (q.cl) { if (!q.cx && (!want || q.px !== touch)) { cancel(q.cl, t); q.cx = true; } return; }
+    if (!want || t - q.posted < P.requote) return;
+    let v = P.qv;
+    if (v < 0) { v = -1; for (let i = 0; i < 2; i++) { const px = side === BUY ? tops[i].bid : tops[i].ask; if (px === touch && (v < 0 || oms.latUs[i] < oms.latUs[v])) v = i; } if (v < 0) return; }
+    const cl = send(v, side, touch, P.clip, false, t);
+    q.posted = t; if (cl) { q.cl = cl; q.px = touch; q.v = v; q.cx = false; }
+  }
+  function decide(T, pred, t) {
+    if (!S.ready()) return;
+    const pos = oms.pos, m = (T.bid + T.ask) / 2;
+    if (P.mode === 'maker') {
+      const stale = pos !== 0 && t - entryT > P.maxHold, against = (pos > 0 && pred < -P.stop) || (pos < 0 && pred > P.stop);
+      if (stale || against || (S.killed() && pos !== 0)) {
+        manage(BUY, false, T.bid, t); manage(SELL, false, T.ask, t);
+        if (oms.open === 0 && t - lastOrder >= P.cooldown && pos !== 0) pos > 0 ? parent(SELL, flatQty(pos), T.bid - 1, t) : parent(BUY, flatQty(pos), T.ask + 1, t);
+        return;
+      }
+      const pull = P.noPull ? 99 : P.pull;
+      manage(BUY, pos + P.clip <= P.maxPos && pred > -pull + (pos > 0 ? P.skew : 0), T.bid, t);
+      manage(SELL, pos - P.clip >= -P.maxPos && pred < pull - (pos < 0 ? P.skew : 0), T.ask, t);
+      return;
+    }
+    if (t - lastOrder < P.cooldown || oms.open > 0) return;
+    if (pos > 0 && (pred < 0 || t - entryT > P.maxHold || S.killed())) return parent(SELL, flatQty(pos), T.bid - 1, t);
+    if (pos < 0 && (pred > 0 || t - entryT > P.maxHold || S.killed())) return parent(BUY, flatQty(pos), T.ask + 1, t);
+    const fee = VEN[0].taker;
+    if (pred > P.entry + (T.ask - m) + fee && pos + P.clip <= P.maxPos) parent(BUY, P.clip, T.ask, t);
+    else if (pred < -(P.entry + (m - T.bid) + fee) && pos - P.clip >= -P.maxPos) parent(SELL, P.clip, T.bid, t);
+  }
+  function onMd(v, s, t) {
+    Object.assign(tops[v], s, { t });
+    const T = consolidated(); if (T.bid === null || T.ask === null || T.ask <= T.bid || !T.bq || !T.aq) return;
+    const f = signals(T, s.flow, t); mid = (T.bid + T.ask) / 2;
+    observe(f, mid, t);
+    S.pred = predict(f);
+    decide(T, S.pred, t + P.react);
+  }
+
+  // ---------------- event loop ----------------
+  at(1000, 'V'); venues.forEach(v => { at(-Math.log(1 - rnd()) / v.cfg.rate * 1e6, 'BG', v.i); at(0, 'MM', v.i); });
+  S.advance = until => {
+    let e;
+    while ((e = heap.peek()) && e.t <= until) {
+      heap.pop(); S.t = e.t; S.events++;
+      switch (e.type) {
+        case 'V': S.V += P.sigma * gauss(); at(e.t + 1000, 'V'); if (e.t % 100000 === 0) { S.series.push({ t: e.t, mid, V: S.V, pnl: S.pnl(), pos: oms.pos }); if (S.series.length > 3000) S.series.splice(0, 600); } break;
+        case 'BG': bgEvent(venues[e.a], e.t); at(e.t - Math.log(1 - rnd()) / venues[e.a].cfg.rate * 1e6, 'BG', e.a); break;
+        case 'MM': mmRefresh(venues[e.a], e.t); at(e.t + venues[e.a].cfg.mm, 'MM', e.a); break;
+        case 'MD': onMd(e.a, e.b, e.t); break;
+        case 'OR': onOrder(venues[e.a], e.b, e.t); break;
+        case 'EX': onExec(e.a, e.b, e.t); break;
+      }
+    }
+    S.t = Math.max(S.t, until);
+  };
+  S.RISK = RISK;
+  return S;
+}
+return { create, DEFAULTS, BUY, SELL };
+})();
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const P = Object.assign({}, Core.DEFAULTS);
+let sim, running = true, speed = 1, last = 0, lastDom = 0;
+const fmt = (x, d = 2) => (x < 0 ? '−' : '') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+const us = x => x >= 1 ? fmt(x, x < 10 ? 1 : 0) + ' µs' : fmt(x * 1000, 0) + ' ns';
+const px = p => (p / 100).toFixed(2);
+
+const sliders = [
+  ['clip', 'clip', v => v + ' shares'], ['pull', 'pull', v => v.toFixed(2) + ' ticks'], ['entry', 'entry', v => v.toFixed(1) + ' ticks'],
+  ['latA', 'latA', v => v + ' µs'], ['latB', 'latB', v => v + ' µs'], ['sigma', 'sigma', v => v.toFixed(2)],
+  ['maxpos', 'maxPos', v => v + ' shares'], ['maxloss', 'maxLoss', v => fmt(v, 0)],
+];
+function syncInputs() {
+  for (const [id, k, f] of sliders) { $(id).value = P[k]; $(id + 'o').textContent = f(P[k]); }
+  $('mode').value = P.mode; $('qv').value = String(P.qv); $('stack').value = String(P.react);
+}
+for (const [id, k, f] of sliders) $(id).addEventListener('input', e => { P[k] = +e.target.value; $(id + 'o').textContent = f(P[k]); if (sim) sim.P[k] = P[k]; });
+$('mode').addEventListener('change', e => { P.mode = e.target.value; reset(); });
+$('qv').addEventListener('change', e => { P.qv = +e.target.value; if (sim) sim.P.qv = P.qv; });
+$('stack').addEventListener('change', e => { P.react = +e.target.value; if (sim) sim.P.react = P.react; });
+$('run').addEventListener('click', () => { running = !running; $('run').textContent = running ? 'Pause' : 'Run'; });
+$('reset').addEventListener('click', () => reset());
+$('speed').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; speed = +b.dataset.s; for (const x of $('speed').children) x.classList.toggle('on', x === b); });
+$('kill').addEventListener('click', () => { P.kill = !P.kill; if (sim) sim.P.kill = P.kill; drawDom(); });
+$('showv').addEventListener('change', () => drawPrice());
+
+function reset() {
+  P.kill = false;
+  sim = Core.create(Object.assign({}, P, { seed: Math.floor(Math.random() * 1e9) }));
+  sim.advance(20e6);                   // open mid-session: 20 s of market already traded, forecaster warmed up
+  drawAll();
+}
+
+// ---------- canvas helpers ----------
+function prep(c) {
+  const r = c.getBoundingClientRect(), d = devicePixelRatio || 1;
+  if (c.width !== Math.round(r.width * d) || c.height !== Math.round(r.height * d)) { c.width = Math.round(r.width * d); c.height = Math.round(r.height * d); }
+  const g = c.getContext('2d'); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return { g, w: r.width, h: r.height };
+}
+function colors() {
+  const probe = $('probe') || Object.assign(document.body.appendChild(document.createElement('span')), { id: 'probe', hidden: true });
+  probe.style.color = 'var(--buy)'; const buy = getComputedStyle(probe).color;
+  probe.style.color = 'var(--mut)'; const mut = getComputedStyle(probe).color;
+  probe.style.color = 'var(--line)'; const line = getComputedStyle(probe).color;
+  probe.style.color = 'var(--ink)'; const ink = getComputedStyle(probe).color;
+  return { buy, mut, line, ink };
+}
+
+function drawPrice() {
+  const c = $('price'), { g, w, h } = prep(c), C = colors();
+  const win = 30e6, t1 = sim.t, t0 = t1 - win;
+  const pts = sim.series.filter(p => p.t >= t0);
+  if (pts.length < 2) return;
+  let lo = Infinity, hi = -Infinity;
+  for (const p of pts) { lo = Math.min(lo, p.mid, $('showv').checked ? p.V : p.mid); hi = Math.max(hi, p.mid, $('showv').checked ? p.V : p.mid); }
+  lo -= 1.5; hi += 1.5;
+  const L = 56, R = 8, T = 8, B = 24;
+  const X = t => L + (t - t0) / win * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (h - T - B);
+  g.font = '12px Inter, sans-serif'; g.fillStyle = C.mut; g.strokeStyle = C.line; g.lineWidth = 1;
+  const step = Math.max(1, Math.ceil((hi - lo) / 6));
+  for (let v = Math.ceil(lo); v <= hi; v += step) { g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(w - R, Y(v)); g.stroke(); g.fillText(px(v), 4, Y(v) + 4); }
+  for (let s = 0; s <= 30; s += 10) g.fillText(s === 0 ? 'now' : '−' + s + ' s', X(t1 - s * 1e6) - (s === 0 ? 26 : 14), h - 6);
+  if ($('showv').checked) { g.strokeStyle = C.mut; g.setLineDash([4, 4]); g.lineWidth = 1.5; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.t), Y(p.V)) : g.moveTo(X(p.t), Y(p.V))); g.stroke(); g.setLineDash([]); }
+  g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.t), Y(p.mid)) : g.moveTo(X(p.t), Y(p.mid))); g.stroke();
+  for (const f of sim.fillsLog) { if (f.t < t0) continue; g.beginPath(); g.arc(X(f.t), Y(f.px), 4.5, 0, 7);
+    if (f.side === 0) { g.fillStyle = C.buy; g.fill(); } else { g.strokeStyle = C.ink; g.lineWidth = 2; g.stroke(); } }
+}
+
+function drawPnl() {
+  const c = $('pnlc'), { g, w, h } = prep(c), C = colors();
+  const pts = sim.series; if (pts.length < 2) return;
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  let lo = 0, hi = 0, pm = 1; for (const p of pts) { lo = Math.min(lo, p.pnl); hi = Math.max(hi, p.pnl); pm = Math.max(pm, Math.abs(p.pos)); }
+  if (hi - lo < 1) hi = lo + 1;
+  const L = 52, R = 6, T = 8, B = 22, X = t => L + (t - t0) / Math.max(1, t1 - t0) * (w - L - R), Y = v => T + (hi - v) / (hi - lo) * (h - T - B);
+  const YP = p => T + (1 - (p / pm + 1) / 2) * (h - T - B);
+  g.font = '12px Inter, sans-serif'; g.fillStyle = C.mut; g.strokeStyle = C.line; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(w - R, Y(0)); g.stroke();
+  g.fillText(fmt(hi, 0), 4, Y(hi) + 10); g.fillText('0', 4, Y(0) + 4); if (lo < 0 && Y(lo) - Y(0) > 16) g.fillText(fmt(lo, 0), 4, Y(lo));
+  g.fillText(((t1 - t0) / 1e6).toFixed(0) + ' s of trading', L, h - 6);
+  g.strokeStyle = C.mut; g.lineWidth = 1; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.t), YP(p.pos)) : g.moveTo(X(p.t), YP(p.pos))); g.stroke();
+  g.strokeStyle = C.ink; g.lineWidth = 2.5; g.beginPath(); pts.forEach((p, i) => i ? g.lineTo(X(p.t), Y(p.pnl)) : g.moveTo(X(p.t), Y(p.pnl))); g.stroke();
+}
+
+function ladder(i) {
+  const v = sim.venues[i], asks = v.book.levels(1, 6).reverse(), bids = v.book.levels(0, 6);
+  const mx = Math.max(1, ...asks.map(l => l.q), ...bids.map(l => l.q));
+  const row = (l, cls) => `<tr class="${cls}"><td class="${l.mine ? 'me' : ''}">${l.mine ? l.mine : ''}</td><td><div class="bar" style="width:${(l.q / mx * 100).toFixed(1)}%"></div><span class="v">${l.q.toLocaleString()}</span></td><td><b>${px(l.p)}</b></td></tr>`;
+  const spread = bids.length && asks.length ? asks[asks.length - 1].p - bids[0].p : 0;
+  $(i ? 'ladB' : 'ladA').innerHTML = `<thead><tr><th>yours</th><th>size</th><th>price</th></tr></thead><tbody>${asks.map(l => row(l, 'ask')).join('')}<tr class="spr"><td colspan="3">spread ${spread} tick${spread === 1 ? '' : 's'} · sellers above, buyers below</td></tr>${bids.map(l => row(l, 'bid')).join('')}</tbody>`;
+  $(i ? 'ladBh' : 'ladAh').textContent = `${i ? 'Remote' : 'Co-located'}: ${us(i ? sim.P.latB : sim.P.latA)} each way · ${(i ? 1500 : 3000).toLocaleString()} market events/s`;
+}
+
+function drawDom() {
+  const S = sim, o = S.oms, pnl = S.pnl();
+  $('pnl').textContent = fmt(pnl);
+  $('pos').textContent = o.pos.toLocaleString(); $('fills').textContent = o.fills.toLocaleString();
+  $('ic').textContent = S.ready() ? S.ic().toFixed(2) : 'warming'; $('hit').textContent = S.ready() ? Math.round(S.hit() * 100) + '%' : '–';
+  $('t2t').textContent = us(S.P.react);
+  $('killst').textContent = S.killed() ? 'ON' : 'Armed';
+  $('kill').classList.toggle('on', S.killed()); $('kill').textContent = S.killed() ? 'Re-arm (kill switch is ON)' : 'Engage kill switch';
+  $('killnote').textContent = S.killed() && !S.P.kill ? 'Tripped by the loss limit. Reset to start again.' : 'Blocks every new order except ones that shrink your position.';
+  $('modeline').textContent = (S.P.mode === 'maker' ? 'Maker mode: earning the spread, pulling quotes the forecast says will be run over.' : 'Taker mode: crossing the spread only when the forecast beats the cost.') + ` Filled ${o.makerQ.toLocaleString()} as maker, ${o.takerQ.toLocaleString()} as taker.`;
+  $('clock').textContent = 't = ' + (S.t / 1e6).toFixed(1) + ' s';
+  ladder(0); ladder(1);
+
+  // latency pipeline
+  const rows = [0, 1].map(i => { const w = i ? S.P.latB : S.P.latA; return { name: 'Venue ' + 'AB'[i], w, s: S.P.react, tot: 2 * w + S.P.react, meas: S.oms.latUs[i] }; });
+  const mx = Math.max(...rows.map(r => r.tot));
+  $('pipe').innerHTML = rows.map(r => `<div><div class="lab"><b>${r.name}</b><span>${us(r.tot)} round trip</span></div><div class="stack" style="width:${Math.max(6, r.tot / mx * 100)}%"><div class="w" style="flex:${r.w}"></div><div class="s" style="flex:${Math.max(r.s, r.tot * 0.01)}"></div><div class="w" style="flex:${r.w}"></div></div></div>`).join('')
+    + `<div class="mut">Your software: ${us(S.P.react)}. The rest is distance; a faster stack can't buy it back.</div>`;
+
+  // forecast deciles
+  const pr = S.fc.pairs.slice().sort((a, b) => a[0] - b[0]);
+  if (pr.length >= 200) {
+    const n = pr.length, dec = [...Array(10)].map((_, k) => { const sl = pr.slice(Math.floor(k * n / 10), Math.floor((k + 1) * n / 10)); return { f: sl.reduce((a, x) => a + x[0], 0) / sl.length, y: sl.reduce((a, x) => a + x[1], 0) / sl.length }; });
+    const m = Math.max(0.3, ...dec.map(d => Math.max(Math.abs(d.f), Math.abs(d.y))));
+    const pos = v => 50 - v / m * 48;
+    $('dec').innerHTML = dec.map(d => `<div title="forecast ${d.f.toFixed(2)}, actual ${d.y.toFixed(2)} ticks"><div class="b" style="top:${Math.min(50, pos(d.y))}%;bottom:${100 - Math.max(50, pos(d.y))}%;background:${d.y >= 0 ? 'var(--buy)' : 'var(--ink)'}"></div><div class="f" style="top:calc(${pos(d.f)}% - 1px)"></div></div>`).join('');
+  } else $('dec').innerHTML = '<div class="mut" style="grid-column:1/-1;align-self:center;text-align:center">Collecting scored forecasts…</div>';
+  const names = ['micro-price', 'queue imbalance', 'order-flow imbalance', 'trade flow'], fi = S.featIc(), all = S.ic();
+  $('feat').innerHTML = [...names.map((n, k) => [n, fi[k]]), ['combined forecast', all]].map(([n, v]) => `<div class="r"><span${n === 'combined forecast' ? ' style="font-weight:600"' : ''}>${n}</span><div class="t"><i style="width:${Math.max(0, v) / 0.5 * 100}%"></i></div><span>${v.toFixed(2)}</span></div>`).join('')
+    + '<div class="mut">Each bar is a signal\'s correlation with the real 50 ms move. The combined forecast beats every signal alone.</div>';
+
+  // order log
+  const EV = { N: 'Sent', F: 'Fill', C: 'Cancel req', X: 'Cancelled', R: 'Too late', K: 'Risk block' };
+  $('blot').innerHTML = '<thead><tr><th>time</th><th class="l">event</th><th>venue</th><th class="l">side</th><th>price</th><th>qty</th><th class="l">detail</th></tr></thead><tbody>'
+    + S.blotter.slice(-14).reverse().map(b => `<tr><td>${(b.t / 1e6).toFixed(4)}</td><td class="l ev-${b.ev}">${EV[b.ev]}</td><td>${'AB'[b.v]}</td><td class="l">${b.side ? 'sell' : 'buy'}</td><td>${px(b.px)}</td><td>${b.qty}</td><td class="l">${b.note}</td></tr>`).join('') + '</tbody>';
+
+  const lim = [['Max order size', S.P.maxOrderQty + ' sh', 1], ['Max position', S.P.maxPos + ' sh', 2], ['Price collar', '±' + S.P.collar + ' ticks', 4], ['Rate limit', S.P.ratePerS + '/s', 5], ['Max open orders', S.P.maxOpen, 6], ['Stale data', '100 ms', 7], ['Loss limit', fmt(S.P.maxLoss, 0), 8]];
+  $('risk').innerHTML = '<thead><tr><th class="l">check</th><th>limit</th><th>blocked</th></tr></thead><tbody>' + lim.map(([n, l, k]) => `<tr><td class="l">${n}</td><td>${l}</td><td>${(k === 8 ? o.rej[8] : o.rej[k]).toLocaleString()}</td></tr>`).join('')
+    + `<tr><td class="l">Sent / cancels</td><td>${(o.sent[0] + o.sent[1]).toLocaleString()}</td><td>${o.cancels.toLocaleString()}</td></tr></tbody>`;
+}
+function drawAll() { drawPrice(); drawPnl(); drawDom(); }
+
+function loop(ts) {
+  const dt = Math.min(100, last ? ts - last : 16); last = ts;
+  if (running && sim) sim.advance(sim.t + dt * 1000 * speed);
+  if (sim) { drawPrice(); if (ts - lastDom > 200) { drawDom(); drawPnl(); lastDom = ts; } }
+  requestAnimationFrame(loop);
+}
+
+// ---------- experiments: two headless 60 s runs on the same random market ----------
+const NOTE = {
+  venue: 'Same strategy, same market: only the wire length changes. Closer quotes get pulled before informed traders hit them.',
+  stack: 'With no rival fast traders in this market, shaving microseconds off your software barely matters. Distance to the venue does.',
+  mode: 'The forecast is real but smaller than the spread, so crossing it rarely pays. Quoting earns the spread instead.',
+  nopull: 'Pulling a quote when the forecast says the price is about to run through it avoids the worst fills.',
+};
+const EXP = {
+  venue: [['Quotes at venue A (co-located)', { qv: 0 }], ['Quotes at venue B (remote)', { qv: 1 }]],
+  stack: [['Kernel sockets, 15 µs', { react: 15 }], ['FPGA, 50 ns', { react: 0.05 }]],
+  mode: [['Maker', { mode: 'maker' }], ['Taker', { mode: 'taker' }]],
+  nopull: [['Quotes pulled on bad forecast', { noPull: false }], ['Quotes never pulled', { noPull: true }]],
+};
+let expBusy = false;
+$('expgo').addEventListener('click', () => {
+  if (expBusy) return; expBusy = true; $('expgo').textContent = 'Running…';
+  const variants = EXP[$('expk').value], seed = Math.floor(Math.random() * 1e9), res = [];
+  const sims = variants.map(([, o]) => Core.create(Object.assign({}, P, { kill: false, seed }, o)));
+  let t = 0; const END = 66e6;  // 6 s warm-up + 60 s
+  const tick = () => {
+    t += 1.5e6; sims.forEach(s => s.advance(t));
+    $('expbar').style.width = Math.min(100, t / END * 100) + '%';
+    if (t < END) return setTimeout(tick, 0);
+    sims.forEach((s, i) => res.push({ name: variants[i][0], pnl: s.pnl(), fills: s.oms.fills, fees: s.oms.fees * 0.01 }));
+    const mx = Math.max(1, ...res.map(r => Math.abs(r.pnl)));
+    $('expres').innerHTML = res.map(r => `<div class="r"><span>${r.name}<br><span class="mut">${r.fills.toLocaleString()} fills · fees ${fmt(r.fees)}</span></span><div class="t">${r.pnl >= 0 ? `<i style="left:0;width:${r.pnl / mx * 70}%"></i><b style="left:calc(${r.pnl / mx * 70}% + 8px)">${fmt(r.pnl)}</b>` : `<i style="left:0;width:${-r.pnl / mx * 70}%;background:#fff"></i><b style="left:calc(${-r.pnl / mx * 70}% + 8px)">${fmt(r.pnl)}</b>`}</div></div>`).join('')
+      + `<div class="mut">${NOTE[$('expk').value]} One 60 s run each, so run it a few times: single runs are noisy.</div>`;
+    $('expgo').textContent = 'Run again'; expBusy = false;
+  };
+  setTimeout(tick, 0);
+});
+
+function boot(d) { if (d && d.P) Object.assign(P, d.P, { kill: false }); syncInputs(); reset(); requestAnimationFrame(loop); }
+window.claude?.hot?.snapshot?.(() => ({ P }));
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+const ro = new ResizeObserver(() => sim && drawAll()); ro.observe($('price')); ro.observe($('pnlc'));
+}
+</script>
+</body>
+</html>
