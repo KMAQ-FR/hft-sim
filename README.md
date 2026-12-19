@@ -5,7 +5,7 @@ matching engine to the order hitting the wire. It is written in C++20, plus a Ve
 
 **Try it in your browser: https://kmaq-fr.github.io/hft-sim/** — the same market, signals, strategy and risk checks ported to JavaScript, with live order books, latency and tech-stack controls, a kill switch and one-click experiments. No install needed.
 
-Built by Kabeer Danish with some help from Claude, as a learning project in market microstructure and low-latency systems.
+Built by Kabeer Danish with substantial help from AI (Claude), as a learning project in market microstructure and low-latency systems.
 
 ```
                     ┌─────────────── simulated exchange (exchange) ───────────────┐
@@ -101,6 +101,49 @@ Profit here shows that the *machinery* works. It is **not** evidence that this s
 where the same edge is contested by firms spending millions on latency. This project is for learning and is not
 financial advice. Trading live needs broker/exchange approval for algorithms and real risk controls.
 
+## Tested on real exchange data
+
+`build/replay` runs a real trading day through the **same C++ feed handler, signal engine and forecaster**,
+with the same parameters as the live engine. The data is LOBSTER's free sample of Nasdaq order-book messages
+for **MSFT on 21 June 2012** (668,765 messages, 6.5 hours, 10 levels). Every add, cancel and execution is turned
+into the engine's own wire packets and fed to `FeedHandler::on_packet`, exactly as the multicast thread would.
+
+| Check | Result |
+|---|---|
+| Replay speed | whole day in ~65 ms (~100 ns per message, incl. three forecasters) |
+| Sequence gaps | 0 |
+| Rebuilt book vs LOBSTER's own order-book file | best bid/ask prices match at 15/15 checkpoints; sizes at 11/15 (some resting orders were placed while their level was outside the 10 visible levels) |
+
+| Horizon | Walk-forward IC | Direction right when the mid moved | Strongest decile's move | Round-trip cost (one spread) |
+|---|---|---|---|---|
+| 50 ms | 0.32 | 84 % (7,864 moves) | 0.22 ticks | 1.27 ticks |
+| 1 s | 0.23 | 75 % (6,120 moves) | 0.19 ticks | 1.05 ticks |
+| 10 s | 0.21 | 65 % (11,419 moves) | 0.32 ticks | 1.01 ticks |
+
+What it shows:
+1. **The information is real, not an artefact of the simulator.** On real Nasdaq data the forecast's
+   out-of-sample IC (0.21–0.32) is in the same range as in the sim (0.32). Queue imbalance and micro-price carry most
+   of it (single-feature IC ≈ 0.23 at 1 s), as Gould & Bonart and Stoikov report.
+2. **The application conclusion also holds.** Even the strongest decile moves about a fifth to a third of a tick,
+   while crossing the spread and back costs about one tick. A taker strategy on this signal loses money on real
+   data too, so the signal is only useful for passive quoting: deciding when to pull or skew quotes.
+3. **Not tested yet:** maker P&L on real data. That needs a queue-position fill model and is the next step.
+
+Mid moves are rare at short horizons (the mid is unchanged in 92 % of 50 ms windows), so "direction right"
+counts only windows where the mid moved. A second sample (GOOG, level 5) is wired up but excluded: with only
+5 visible levels the message-only rebuild matched the best prices at just 28/45 checkpoints, which is too
+unreliable to report.
+
+![Replay results](research/replay/replay_report.png)
+
+```bash
+./build/replay --messages MSFT_2012-06-21_34200000_57600000_message_10.csv \
+               --checkpoints research/replay/MSFT_checkpoints.csv --name MSFT --out research/replay
+python3 research/replay_plot.py MSFT
+```
+The message file (27.6 MB) is not in the repo. Get the LOBSTER sample from lobsterdata.com or a public mirror and
+check its SHA-256: `669e5c35b1eab0f7336fa9ed919002e65b08d2aabd96bb4ae88d647184e7a18d`.
+
 ## Project layout
 
 ```
@@ -109,7 +152,8 @@ exchange/           order_book.hpp (price-time matching), exchange_main.cpp (ven
 engine/             feed_handler, signals, forecaster (RLS), risk, sor, oms, strategy, engine_main, dpdk_rx (optional)
 logger/             oms_logger: shared memory → CSV
 fpga/               tick_to_trade.v + self-checking testbench, Makefile
-research/           analyze.py → report.png (IC, deciles, P&L)
+research/           analyze.py → report.png (IC, deciles, P&L); replay_plot.py and replay/ (real-data results)
+replay/             replay_main.cpp: real LOBSTER Nasdaq data through the same feed handler, signals and forecaster
 tests/              unit_tests.cpp, bench_ring.cpp
 scripts/            run_local.sh
 docs/               ARCHITECTURE.md (design notes, going to real hardware, next steps), index.html (browser app)

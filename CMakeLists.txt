@@ -40,3 +40,7 @@ if(WITH_DPDK)
   target_compile_options(dpdk_feed PRIVATE ${DPDK_CFLAGS_OTHER})
   target_link_libraries(dpdk_feed ${DPDK_LDFLAGS} Threads::Threads)
 endif()
+
+# Historical replay of real LOBSTER (Nasdaq) order-book data through the same feed handler / signals / forecaster.
+add_executable(replay replay/replay_main.cpp)
+target_include_directories(replay PRIVATE ${CMAKE_SOURCE_DIR}/engine)
