@@ -11,6 +11,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <vector>
 #include "signals.hpp"
 
 namespace hft::engine {
@@ -31,20 +32,29 @@ public:
         return y;
     }
 
+    // Optional: every out-of-sample (prediction, realised) pair is also appended here, so offline tools
+    // (replay/) can compute deciles, per-feature ICs and spread-adjusted P&L. Unused by the live engine.
+    struct Scored { double pred, y, aux; std::array<double, Features::N + 1> x; };
+    std::vector<Scored>* sink = nullptr;
+
     // Call on every book update. Learns from matured samples, stores a new sample on schedule.
-    void observe(const Features& f, double mid, uint64_t now) {
+    // `aux` is carried with the sample into the sink (the replay stores the spread at sample time).
+    void observe(const Features& f, double mid, uint64_t now, double aux = 0.0) {
         while (count_ > 0) {
             Sample& s = buf_[head_];
             if (now < s.t + horizon_ns_) break;
             const double y = mid - s.mid;
-            if (updates_ >= kWarmup) score(s.pred, y);   // out-of-sample scoring
+            if (updates_ >= kWarmup) {                   // out-of-sample scoring
+                score(s.pred, y);
+                if (sink) sink->push_back({s.pred, y, s.aux, s.x});
+            }
             rls_update(s.x, y);
             head_ = (head_ + 1) & (kCap - 1);
             --count_;
         }
         if (now - last_sample_ >= sample_ns_ && count_ < kCap) {
             Sample& s = buf_[(head_ + count_) & (kCap - 1)];
-            s.t = now; s.mid = mid; s.x = vec(f); s.pred = predict(f);
+            s.t = now; s.mid = mid; s.x = vec(f); s.pred = predict(f); s.aux = aux;
             ++count_;
             last_sample_ = now;
         }
@@ -67,7 +77,7 @@ public:
     static constexpr uint64_t kWarmup = 2000;
 
 private:
-    struct Sample { uint64_t t; double mid; std::array<double, D> x; double pred; };
+    struct Sample { uint64_t t; double mid; std::array<double, D> x; double pred; double aux; };
     static constexpr size_t kCap = 1024;
 
     static std::array<double, D> vec(const Features& f) {
