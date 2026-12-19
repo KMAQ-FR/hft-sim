@@ -218,6 +218,24 @@ td.l,th.l{text-align:left}
 </div></section>
 
 <style>
+.real .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;margin:18px 0}
+.real .stats div{border-top:1.5px solid var(--ink);padding-top:10px}
+.real .stats b{display:block;font:700 30px "Space Grotesk",sans-serif}
+.real img{width:100%;height:auto;border:1.5px solid var(--ink);border-radius:8px;background:#fff;margin-top:6px}
+</style>
+<section class="band real" style="border-top:1.5px solid var(--ink)"><div class="wrap">
+  <h2 style="font-size:30px">Tested on real exchange data</h2>
+  <div class="mut" style="max-width:75ch">The C++ project replays a real trading day (Nasdaq MSFT, 21 June 2012, 668,765 order-book messages from LOBSTER's free sample) through the same feed handler, signals and forecaster. Every prediction is scored before the model learns from it.</div>
+  <div class="stats">
+    <div><b>IC 0.21&ndash;0.32</b><span class="mut">Forecast vs realised move, 50 ms to 10 s. The simulator gave 0.32.</span></div>
+    <div><b>65&ndash;84%</b><span class="mut">Direction right when the price moved, depending on horizon.</span></div>
+    <div><b>0.2&ndash;0.3 tick</b><span class="mut">Move in the strongest forecasts, against about 1 tick to cross the spread and back. Taking liquidity on this signal still loses.</span></div>
+  </div>
+  <a href="https://raw.githubusercontent.com/KMAQ-FR/hft-sim/main/research/replay/replay_report.png" target="_blank" rel="noopener"><img src="https://raw.githubusercontent.com/KMAQ-FR/hft-sim/main/research/replay/replay_report.png" alt="Charts: the forecast's IC on real MSFT data at 50 ms, 1 s and 10 s next to the simulator; average move by forecast decile against the cost of one spread; single-feature ICs, with queue imbalance and micro-price strongest." loading="lazy"></a>
+  <div class="mut" style="margin-top:10px">Not tested on real data yet: maker profit, which needs a queue-position fill model. Code and details: <a href="https://github.com/KMAQ-FR/hft-sim#tested-on-real-exchange-data" style="color:inherit">README on GitHub</a>.</div>
+</div></section>
+
+<style>
 footer{border-top:1.5px solid var(--ink)}
 footer p{max-width:75ch;margin:0 0 10px;font-size:15px}
 </style>
