@@ -44,3 +44,7 @@ endif()
 # Historical replay of real LOBSTER (Nasdaq) order-book data through the same feed handler / signals / forecaster.
 add_executable(replay replay/replay_main.cpp)
 target_include_directories(replay PRIVATE ${CMAKE_SOURCE_DIR}/engine)
+
+# Maker (quoting) test on real LOBSTER data, queue position tracked from order IDs.
+add_executable(maker_replay replay/maker_replay.cpp)
+target_include_directories(maker_replay PRIVATE ${CMAKE_SOURCE_DIR}/engine)

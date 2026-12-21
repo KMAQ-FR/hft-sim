@@ -127,7 +127,7 @@ What it shows:
 2. **The application conclusion also holds.** Even the strongest decile moves about a fifth to a third of a tick,
    while crossing the spread and back costs about one tick. A taker strategy on this signal loses money on real
    data too, so the signal is only useful for passive quoting: deciding when to pull or skew quotes.
-3. **Not tested yet:** maker P&L on real data. That needs a queue-position fill model and is the next step.
+3. **Quoting with the signal** is tested in the next section, with queue position tracked from order IDs.
 
 Mid moves are rare at short horizons (the mid is unchanged in 92 % of 50 ms windows), so "direction right"
 counts only windows where the mid moved. A second sample (GOOG, level 5) is wired up but excluded: with only
@@ -144,6 +144,63 @@ python3 research/replay_plot.py MSFT
 The message file (27.6 MB) is not in the repo. Get the LOBSTER sample from lobsterdata.com or a public mirror and
 check its SHA-256: `669e5c35b1eab0f7336fa9ed919002e65b08d2aabd96bb4ae88d647184e7a18d`.
 
+## Final test: does quoting on the signal work on real data?
+
+The signal test above showed that taking liquidity on the forecast loses. `build/maker_replay` tests the other use, the
+one the engine's maker mode is built on: quote 100 shares at the best bid and ask, earn the spread, and pull the quote
+the forecast says is about to be run over. Same MSFT day, same feed handler, signals and 50 ms forecaster.
+
+**Queue position comes from LOBSTER's order IDs.** A simulated quote joins the back of the queue, so every order
+already resting at that price is ahead of it. Each later event at that level is then exact: an execution or cancel of
+an order that was ahead moves us up; an execution of an order that joined *after* us means the aggressor already went
+past our place, so we are filled; a trade through our price fills us too. A stricter rule (filled only when the price
+trades through us) is reported alongside, so the result is a range. Orders take 10 µs to reach the exchange (1 ms in
+one run), our small orders are assumed not to change the real data, and quoting stops 5 minutes before the close.
+
+| Scenario (queue fill rule unless noted) | Fills | Value 10 s later, ¢/share | P&L, $ | P&L with rebate*, $ |
+|---|---|---|---|---|
+| Quote blind | 1,934 | −0.20 | −338 | +49 |
+| Pull at 0.25 tick | 1,780 | −0.20 | −406 | −50 |
+| Pull at 0.15 tick | 1,468 | −0.15 | −415 | −121 |
+| Pull at 0.10 tick | 1,079 | −0.08 | −158 | +58 |
+| Pull at 0.05 tick | 573 | +0.14 | −19 | +96 |
+| Pull at 0.02 tick | 372 | +0.46 | +54 | +128 |
+| Pull at 0.05 tick, 1 ms latency | 556 | +0.04 | +23 | +134 |
+| Quote blind, strict fill rule | 94 | −0.56 | +278 | +297 |
+| Pull at 0.05 tick, strict fill rule | 37 | −0.39 | −28 | −21 |
+
+\* Assumed exchange rebate of $0.0020 per share for adding liquidity.
+
+What it shows:
+1. **Quoting blind loses to adverse selection on real data.** Fills are worth −0.20¢ a share ten seconds later. Only
+   the rebate brings it to about break-even.
+2. **Using the forecast to pull quotes turns that around**, and the effect grows steadily as the filter gets stricter:
+   from −0.20¢ to +0.14¢ and +0.46¢ a share. That steady pattern is what you'd expect if the signal is real.
+   With 1 ms latency instead of 10 µs, most of the gain disappears (+0.04¢), which is the co-location lesson again.
+3. **It is small and not proven.** Day P&L is tens of dollars to about $130. Dollar P&L at this size is dominated
+   by inventory moves (the strict-blind +$278 comes from ending short into a falling market, not from good fills),
+   which is why the per-share value 10 s after each fill is the better measure. It is one stock on one day, the
+   thresholds were compared on that same day, and the strict rule gives too few fills (37–94) to say more than that
+   the fills it does give are the worst ones.
+
+**The project's answer.** In both the simulator and real Nasdaq data, the order-book forecast is real but too small to
+trade on directly. Its value is in market making: deciding when *not* to be in the queue. Testing that properly would
+need many days and stocks, and thresholds chosen on one period and tested on another.
+
+![Maker results](research/replay/maker_report.png)
+
+```bash
+./build/maker_replay --messages MSFT_2012-06-21_34200000_57600000_message_10.csv \
+                     --checkpoints research/replay/MSFT_checkpoints.csv --name MSFT --out research/replay
+python3 research/maker_plot.py MSFT
+```
+
+## Project status
+
+Complete. The simulator, the C++ engine, the FPGA trigger, the browser app and both real-data tests are done.
+If I picked it up again, the next steps would be more trading days and stocks, an out-of-sample threshold, and a
+queue model that also handles orders already resting when the data starts (here they all count as ahead of us).
+
 ## Project layout
 
 ```
@@ -152,8 +209,8 @@ exchange/           order_book.hpp (price-time matching), exchange_main.cpp (ven
 engine/             feed_handler, signals, forecaster (RLS), risk, sor, oms, strategy, engine_main, dpdk_rx (optional)
 logger/             oms_logger: shared memory → CSV
 fpga/               tick_to_trade.v + self-checking testbench, Makefile
-research/           analyze.py → report.png (IC, deciles, P&L); replay_plot.py and replay/ (real-data results)
-replay/             replay_main.cpp: real LOBSTER Nasdaq data through the same feed handler, signals and forecaster
+research/           analyze.py → report.png (IC, deciles, P&L); replay_plot.py, maker_plot.py and replay/ (real-data results)
+replay/             replay_main.cpp (signal test) and maker_replay.cpp (quoting test with queue position) on real LOBSTER data; lobster.hpp
 tests/              unit_tests.cpp, bench_ring.cpp
 scripts/            run_local.sh
 docs/               ARCHITECTURE.md (design notes, going to real hardware, next steps), index.html (browser app)
